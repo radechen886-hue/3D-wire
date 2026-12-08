@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 厄斯特電流磁效應動畫模擬器</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #0f172a;
+      font-family: 'Noto Sans TC', 'Inter', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    /* Custom scrollbar for sidebar */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.3);
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 999px;
+    }
+    /* Custom range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(51, 65, 85, 0.8);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #e0f2fe;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+    }
+  </style>
+</head>
+<body class="text-slate-100">
+
+  <!-- 3D WebGL Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Top-Left Title & Observation HUD -->
+  <div class="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-5rem)] sm:max-w-sm pointer-events-none">
+    <!-- Title Badge -->
+    <div class="glass-panel rounded-2xl px-4 py-2.5 pointer-events-auto flex items-center justify-between gap-3">
+      <div>
+        <h1 class="text-base sm:text-lg font-black tracking-wide text-sky-300 flex items-center gap-2">
+          <span>🧲</span> 3D 厄斯特電流磁效應
+        </h1>
+        <p class="text-[11px] sm:text-xs text-slate-400">拖曳旋轉 360°・滾輪/雙指縮放・觀察磁力線</p>
+      </div>
+      <button id="btn-toggle-hud" class="sm:hidden p-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-white text-xs border border-slate-700">
+        隱藏說明
+      </button>
+    </div>
+
+    <!-- Observation Record Card (HUD) -->
+    <div id="hud-card" class="glass-panel rounded-2xl p-3.5 sm:p-4 pointer-events-auto transition-all duration-300">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          即時觀察紀錄卡
+        </span>
+        <span id="hud-power-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">
+          斷電中
+        </span>
+      </div>
+
+      <!-- Key Metrics Grid -->
+      <div class="grid grid-cols-2 gap-2 mb-2.5 text-xs">
+        <div class="bg-slate-800/70 rounded-xl p-2 border border-slate-700/60">
+          <div class="text-slate-400 text-[10px]">電流方向</div>
+          <div id="hud-current-dir" class="font-bold text-amber-300 mt-0.5">南 → 北 (⊗)</div>
+        </div>
+        <div class="bg-slate-800/70 rounded-xl p-2 border border-slate-700/60">
+          <div class="text-slate-400 text-[10px]">電線位置</div>
+          <div id="hud-wire-pos" class="font-bold text-sky-200 mt-0.5">指北針上方</div>
+        </div>
+        <div class="col-span-2 bg-slate-800/70 rounded-xl p-2 border border-slate-700/60 flex items-center justify-between">
+          <div>
+            <div class="text-slate-400 text-[10px]">指北針紅色 N 極偏轉</div>
+            <div id="hud-deflection" class="font-black text-sm sm:text-base text-rose-400 mt-0.5">指向北方 0°</div>
+          </div>
+          <div id="hud-deflection-icon" class="text-2xl opacity-80">🧭</div>
+        </div>
+      </div>
+
+      <!-- Kid-friendly Explanation -->
+      <div class="bg-sky-950/60 border border-sky-500/30 rounded-xl p-2.5 text-xs leading-relaxed text-sky-100">
+        <span class="font-bold text-sky-300">💡 現象小解說：</span>
+        <span id="hud-explanation">目前尚未通電，指北針只受到地球磁場影響，紅色 N 極乖乖指向北方。按下右側「通電」看看會發生什麼事！</span>
+      </div>
+
+      <!-- Collapsible Right-Hand Rule Tip -->
+      <div class="mt-2.5">
+        <button id="btn-rhr-tip" class="w-full flex items-center justify-between text-xs font-bold text-amber-300 hover:text-amber-200 bg-amber-950/40 border border-amber-500/30 rounded-xl px-3 py-2 transition">
+          <span>✋ 安培右手定則小提示</span>
+          <span id="rhr-arrow" class="transition-transform">▼</span>
+        </button>
+        <div id="rhr-content" class="hidden mt-1.5 bg-slate-900/80 border border-slate-700/70 rounded-xl p-2.5 text-[11px] leading-relaxed text-slate-300 space-y-1">
+          <p>1. 伸出你的<strong class="text-amber-300">右手</strong>，比出一個「讚 👍」的手勢。</p>
+          <p>2. <strong class="text-amber-300">大拇指</strong>指向「電流方向」（由正極流向負極）。</p>
+          <p>3. 其餘<strong class="text-cyan-300">四根手指彎曲</strong>的方向，就是電線周圍「磁力線旋轉」的方向！</p>
+          <p>4. 磁力線掃過指北針時，會把<strong class="text-rose-400">紅色 N 極</strong>順著磁力線方向撥開喔！</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar Toggle Button (Always accessible) -->
+  <button id="btn-toggle-sidebar" class="fixed top-3 right-3 z-30 glass-panel rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-sky-300 hover:text-white hover:bg-slate-800/90 transition flex items-center gap-1.5 shadow-lg">
+    <span id="sidebar-toggle-icon">⚙️</span>
+    <span id="sidebar-toggle-text" class="hidden sm:inline">收合控制</span>
+  </button>
+
+  <!-- Right-Side Collapsible Control Panel -->
+  <aside id="control-sidebar" class="fixed top-14 right-3 bottom-3 z-20 w-[290px] sm:w-[310px] glass-panel rounded-2xl p-4 flex flex-col gap-3.5 overflow-y-auto custom-scroll transition-transform duration-300 ease-out">
+
+    <!-- 1. Power Switch -->
+    <div>
+      <button id="btn-power" class="w-full py-3 px-4 rounded-xl font-black text-base flex items-center justify-center gap-2.5 transition-all duration-200 shadow-lg bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/50 active:scale-95">
+        <span id="power-led" class="w-3 h-3 rounded-full bg-emerald-200 shadow-[0_0_8px_#a7f3d0]"></span>
+        <span id="power-label">按下通電 (開啟電源)</span>
+      </button>
+    </div>
+
+    <!-- 2. Current Direction -->
+    <div class="space-y-1.5">
+      <label class="text-xs font-bold text-slate-300 flex items-center justify-between">
+        <span>⚡ 電流方向</span>
+        <span class="text-[10px] text-slate-400">正極 → 負極</span>
+      </label>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-dir-sn" class="py-2 px-2 rounded-xl text-xs font-bold border transition bg-amber-500/20 border-amber-400 text-amber-200 shadow-inner">
+          南 → 北<br><span class="text-[10px] font-normal opacity-80">正極在南 (⊗)</span>
+        </button>
+        <button id="btn-dir-ns" class="py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-slate-200">
+          北 → 南<br><span class="text-[10px] font-normal opacity-80">正極在北 (⊙)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. Battery Count (Current Strength) -->
+    <div class="space-y-1.5">
+      <label class="text-xs font-bold text-slate-300 flex items-center justify-between">
+        <span>🔋 電池串聯顆數 (電流大小)</span>
+        <span id="battery-val-label" class="text-xs font-bold text-amber-300">2 顆</span>
+      </label>
+      <div class="grid grid-cols-3 gap-2">
+        <button data-bat="1" class="bat-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white">
+          1 顆
+        </button>
+        <button data-bat="2" class="bat-btn py-2 rounded-xl text-xs font-bold border transition bg-sky-500/25 border-sky-400 text-sky-200">
+          2 顆
+        </button>
+        <button data-bat="3" class="bat-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white">
+          3 顆
+        </button>
+      </div>
+    </div>
+
+    <!-- 4. Wire Position & Distance -->
+    <div class="space-y-2">
+      <label class="text-xs font-bold text-slate-300">📏 電線位置與距離</label>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-wire-above" class="py-2 px-2 rounded-xl text-xs font-bold border transition bg-sky-500/25 border-sky-400 text-sky-200">
+          電線在上方
+        </button>
+        <button id="btn-wire-below" class="py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white">
+          電線在下方
+        </button>
+      </div>
+      <div class="bg-slate-800/50 rounded-xl p-2.5 border border-slate-700/60">
+        <div class="flex justify-between text-[11px] text-slate-300 mb-1.5">
+          <span>距離指北針：<strong id="dist-label" class="text-sky-300">適中</strong></span>
+          <span class="text-slate-400">越近磁力越強</span>
+        </div>
+        <input id="slider-distance" type="range" min="1.15" max="2.35" step="0.05" value="1.55" class="w-full" />
+      </div>
+    </div>
+
+    <!-- 5. Camera View Presets -->
+    <div class="space-y-1.5">
+      <label class="text-xs font-bold text-slate-300">🎥 觀察視角切換</label>
+      <div class="grid grid-cols-2 gap-2">
+        <button data-view="iso" class="view-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-800/80 hover:bg-slate-700 border border-slate-600/70 text-slate-200 transition">
+          🧊 3D 立體視角
+        </button>
+        <button data-view="cross" class="view-btn py-2 px-2 rounded-xl text-xs font-bold bg-cyan-900/60 hover:bg-cyan-800/80 border border-cyan-400/60 text-cyan-200 transition">
+          ✂️ 電線剖面視角
+        </button>
+        <button data-view="top" class="view-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-800/80 hover:bg-slate-700 border border-slate-600/70 text-slate-200 transition">
+          🧭 正上方俯視
+        </button>
+        <button data-view="side" class="view-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-800/80 hover:bg-slate-700 border border-slate-600/70 text-slate-200 transition">
+          👀 側面視角
+        </button>
+      </div>
+    </div>
+
+    <!-- 6. Visual Aid Toggles -->
+    <div class="space-y-2 pt-1 border-t border-slate-700/70">
+      <label class="text-xs font-bold text-slate-300">✨ 視覺輔助顯示</label>
+      <label class="flex items-center justify-between text-xs text-slate-200 cursor-pointer bg-slate-800/40 px-3 py-2 rounded-xl hover:bg-slate-800/70 transition">
+        <span>🌀 立體同心圓磁力線</span>
+        <input id="chk-field" type="checkbox" checked class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-200 cursor-pointer bg-slate-800/40 px-3 py-2 rounded-xl hover:bg-slate-800/70 transition">
+        <span>➡️ 指針撥動推力箭頭</span>
+        <input id="chk-force" type="checkbox" checked class="w-4 h-4 accent-emerald-400 rounded cursor-pointer" />
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-200 cursor-pointer bg-slate-800/40 px-3 py-2 rounded-xl hover:bg-slate-800/70 transition">
+        <span>✂️ 開啟電線剖面切面</span>
+        <input id="chk-cross" type="checkbox" class="w-4 h-4 accent-sky-400 rounded cursor-pointer" />
+      </label>
+      <label class="flex items-center justify-between text-xs text-slate-200 cursor-pointer bg-slate-800/40 px-3 py-2 rounded-xl hover:bg-slate-800/70 transition">
+        <span>🌍 地磁方向參考線</span>
+        <input id="chk-earth" type="checkbox" checked class="w-4 h-4 accent-indigo-400 rounded cursor-pointer" />
+      </label>
+    </div>
+
+  </aside>
+
+  <!-- Bottom Cross-Section Hint Banner (visible when cross-section mode is active) -->
+  <div id="cross-banner" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 hidden glass-panel rounded-full px-4 py-2 text-xs sm:text-sm font-bold text-cyan-200 border border-cyan-400/50 shadow-lg pointer-events-none whitespace-nowrap">
+    ✂️ 剖面模式開啟中：可自由拖曳 3D 視角觀察紅銅橫切面與磁力線方向！
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. GLOBAL SIMULATION STATE
+    // =========================================================================
+    const state = {
+      powerOn: false,
+      // 'SN' = South (+Z) to North (-Z) [⊗ when viewed from +Z]
+      // 'NS' = North (-Z) to South (+Z) [⊙ when viewed from +Z]
+      currentDir: 'SN',
+      batteries: 2,          // 1, 2, or 3
+      wireAbove: true,       // true = above compass (+Y), false = below compass (-Y)
+      wireDistance: 1.55,    // vertical distance from compass center (y = 0)
+      showFieldLines: true,
+      showForceArrows: true,
+      showCrossSection: false,
+      showEarthField: true,
+
+      // Physics variables for damped spring compass needle
+      needleAngle: 0,        // radians; 0 = North (-Z), + = West (-X), - = East (+X)
+      needleVel: 0,
+      targetAngle: 0,
+      currentWireY: 1.55,    // smoothly animated wire Y position
+      fieldOpacity: 0        // smoothly faded in/out
+    };
+
+    // Three.js core objects
+    let scene, camera, renderer, controls;
+    let compassNeedleGroup, wireAssemblyGroup;
+    let wireFrontMesh, wireBackMesh, crossSectionGroup, crossSymbolMesh;
+    let fieldLinesGroup, crossFieldGroup;
+    let currentParticlesGroup;
+    let forceArrowGroup, earthArrowGroup;
+    let batteryPackGroup, knifeSwitchLever;
+    let sideWireLeft, sideWireRight;
+
+    // Camera smooth transition state
+    let camTransition = {
+      active: false,
+      startPos: new THREE.Vector3(),
+      endPos: new THREE.Vector3(),
+      startTarget: new THREE.Vector3(),
+      endTarget: new THREE.Vector3(),
+      progress: 0,
+      duration: 0.85
+    };
+
+    // Arrays for animated elements
+    const fieldOrbitArrows = [];
+    const crossOrbitArrows = [];
+    const currentParticles = [];
+
+    // =========================================================================
+    // 2. CANVAS TEXTURE GENERATORS (Crisp Traditional Chinese & Symbols)
+    // =========================================================================
+    function createCompassDialTexture() {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const cx = size / 2;
+      const cy = size / 2;
+      const r = size / 2 - 12;
+
+      // Dial background
+      const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, r);
+      grad.addColorStop(0, '#f8fafc');
+      grad.addColorStop(0.88, '#e2e8f0');
+      grad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer ring
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // Degree ticks
+      for (let deg = 0; deg < 360; deg += 5) {
+        const rad = (deg - 90) * Math.PI / 180;
+        const isMajor = deg % 90 === 0;
+        const isMid = deg % 30 === 0;
+        const isTen = deg % 10 === 0;
+        const inner = isMajor ? r - 28 : isMid ? r - 22 : isTen ? r - 16 : r - 10;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
+        ctx.lineTo(cx + Math.cos(rad) * (r - 4), cy + Math.sin(rad) * (r - 4));
+        ctx.strokeStyle = isMajor ? '#0f172a' : '#475569';
+        ctx.lineWidth = isMajor ? 5 : isMid ? 3 : 1.5;
+        ctx.stroke();
+      }
+
+      // Inner guide circle
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 65, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Cardinal Labels (Top = North -Z, Bottom = South +Z, Right = East +X, Left = West -X)
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // N (Red)
+      ctx.font = '900 54px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText('N', cx, cy - r + 62);
+      ctx.font = '700 26px "Noto Sans TC", sans-serif';
+      ctx.fillText('北', cx, cy - r + 104);
+
+      // S
+      ctx.font = '900 48px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('S', cx, cy + r - 62);
+      ctx.font = '700 24px "Noto Sans TC", sans-serif';
+      ctx.fillText('南', cx, cy + r - 102);
+
+      // E
+      ctx.font = '900 46px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('E', cx + r - 62, cy - 8);
+      ctx.font = '700 22px "Noto Sans TC", sans-serif';
+      ctx.fillText('東', cx + r - 62, cy + 28);
+
+      // W
+      ctx.font = '900 46px "Noto Sans TC", sans-serif';
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('W', cx - r + 62, cy - 8);
+      ctx.font = '700 22px "Noto Sans TC", sans-serif';
+      ctx.fillText('西', cx - r + 62, cy + 28);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    function createLabelTexture(text, subtext, bgColor, textColor, borderColor) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = bgColor || 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = borderColor || '#38bdf8';
+      ctx.lineWidth = 6;
+
+      // Rounded rect
+      const x = 10, y = 10, w = 236, h = 108, rad = 24;
+      ctx.beginPath();
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = textColor || '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (subtext) {
+        ctx.font = '900 46px "Noto Sans TC", sans-serif';
+        ctx.fillText(text, 128, 48);
+        ctx.font = '700 26px "Noto Sans TC", sans-serif';
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(subtext, 128, 92);
+      } else {
+        ctx.font = '900 50px "Noto Sans TC", sans-serif';
+        ctx.fillText(text, 128, 64);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function createCrossSectionSymbolTexture(isIntoPage) {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const cx = size / 2;
+      const cy = size / 2;
+
+      // Copper cross-section base
+      const grad = ctx.createRadialGradient(cx - 20, cy - 20, 10, cx, cy, 118);
+      grad.addColorStop(0, '#fdba74');
+      grad.addColorStop(0.7, '#d97706');
+      grad.addColorStop(1, '#92400e');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 116, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bright ring
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      // Symbol: ⊗ (into page, South -> North) or ⊙ (out of page, North -> South)
+      ctx.strokeStyle = '#0f172a';
+      ctx.fillStyle = '#0f172a';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+
+      if (isIntoPage) {
+        // Draw X (⊗)
+        const d = 58;
+        ctx.beginPath();
+        ctx.moveTo(cx - d, cy - d);
+        ctx.lineTo(cx + d, cy + d);
+        ctx.moveTo(cx + d, cy - d);
+        ctx.lineTo(cx - d, cy + d);
+        ctx.stroke();
+      } else {
+        // Draw Dot (⊙)
+        ctx.beginPath();
+        ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. THREE.JS SCENE INITIALIZATION
+    // =========================================================================
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      scene.fog = new THREE.FogExp2(0x0f172a, 0.022);
+
+      camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(6.8, 5.2, 8.2);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+      controls.minDistance = 3.5;
+      controls.maxDistance = 22;
+      controls.maxPolarAngle = Math.PI * 0.88;
+      controls.target.set(0, 0.2, 0);
+
+      // Cancel camera preset flight if user manually interacts
+      controls.addEventListener('start', () => {
+        camTransition.active = false;
+      });
+
+      setupLights();
+      buildLabTable();
+      buildCompass();
+      buildWireAndStands();
+      buildMagneticFieldLines();
+      buildCurrentParticles();
+      buildForceAndEarthArrows();
+      buildSideCircuit();
+
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    function setupLights() {
+      const ambient = new THREE.AmbientLight(0xdbeafe, 0.65);
+      scene.add(ambient);
+
+      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.55);
+      scene.add(hemi);
+
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+      dirLight.position.set(6, 12, 8);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      dirLight.shadow.camera.near = 1;
+      dirLight.shadow.camera.far = 30;
+      const d = 9;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      dirLight.shadow.bias = -0.0005;
+      scene.add(dirLight);
+
+      const rimLight = new THREE.PointLight(0x38bdf8, 0.6, 20);
+      rimLight.position.set(-6, 4, -6);
+      scene.add(rimLight);
+    }
+
+    // =========================================================================
+    // 4. BUILD 3D LAB TABLE & CARDINAL MARKERS
+    // =========================================================================
+    function buildLabTable() {
+      const tableY = -3.1;
+
+      // Main dark wood / slate lab bench
+      const tableGeo = new THREE.BoxGeometry(15, 0.5, 13);
+      const tableMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.65,
+        metalness: 0.15
+      });
+      const table = new THREE.Mesh(tableGeo, tableMat);
+      table.position.y = tableY;
+      table.receiveShadow = true;
+      scene.add(table);
+
+      // Subtle glowing grid on table
+      const grid = new THREE.GridHelper(13, 13, 0x38bdf8, 0x334155);
+      grid.position.y = tableY + 0.26;
+      grid.material.opacity = 0.3;
+      grid.material.transparent = true;
+      scene.add(grid);
+
+      // Cardinal Direction Plaques on the table
+      const makePlaque = (text, sub, x, z, bg, fg, border) => {
+        const tex = createLabelTexture(text, sub, bg, fg, border);
+        const geo = new THREE.PlaneGeometry(1.8, 0.9);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.position.set(x, tableY + 0.27, z);
+        scene.add(mesh);
+      };
+
+      // -Z is North, +Z is South, +X is East, -X is West
+      makePlaque('北 N', 'North', 0, -5.3, 'rgba(127, 29, 29, 0.85)', '#fecaca', '#ef4444');
+      makePlaque('南 S', 'South', 0, 5.3, 'rgba(30, 41, 59, 0.9)', '#e2e8f0', '#64748b');
+      makePlaque('東 E', 'East', 5.8, 0, 'rgba(30, 41, 59, 0.9)', '#e2e8f0', '#64748b');
+      makePlaque('西 W', 'West', -5.8, 0, 'rgba(30, 41, 59, 0.9)', '#e2e8f0', '#64748b');
+    }
+
+    // =========================================================================
+    // 5. BUILD 3D COMPASS (Centered at y = 0, raised on clear acrylic stand)
+    // =========================================================================
+    function buildCompass() {
+      const compassGroup = new THREE.Group();
+      scene.add(compassGroup);
+
+      // Transparent acrylic ring/legs supporting the compass so wire can pass cleanly below it
+      const legMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.35,
+        roughness: 0.1,
+        metalness: 0.1
+      });
+      // Two side legs on X = +/- 1.85 so the Z-axis wire below has completely unobstructed clearance
+      [-1.85, 1.85].forEach(lx => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.75, 0.9), legMat);
+        leg.position.set(lx, -1.5, 0);
+        leg.castShadow = true;
+        compassGroup.add(leg);
+      });
+      // Bridge bar holding compass base
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.12, 1.2), legMat);
+      bridge.position.set(0, -0.22, 0);
+      compassGroup.add(bridge);
+
+      // Metallic outer casing
+      const caseMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        metalness: 0.85,
+        roughness: 0.25
+      });
+      const baseCyl = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.62, 0.28, 48), caseMat);
+      baseCyl.position.y = -0.05;
+      baseCyl.castShadow = true;
+      baseCyl.receiveShadow = true;
+      compassGroup.add(baseCyl);
+
+      // Rim ring
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.09, 16, 48), caseMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.14;
+      compassGroup.add(rim);
+
+      // Compass Dial Face
+      const dialTex = createCompassDialTexture();
+      const dialGeo = new THREE.CircleGeometry(1.46, 48);
+      const dialMat = new THREE.MeshStandardMaterial({
+        map: dialTex,
+        roughness: 0.4,
+        metalness: 0.05
+      });
+      const dial = new THREE.Mesh(dialGeo, dialMat);
+      dial.rotation.x = -Math.PI / 2;
+      dial.position.y = 0.10;
+      dial.receiveShadow = true;
+      compassGroup.add(dial);
+
+      // 3D Diamond Compass Needle (Red N-pole pointing -Z, Silver S-pole pointing +Z)
+      compassNeedleGroup = new THREE.Group();
+      compassNeedleGroup.position.y = 0.18;
+      compassGroup.add(compassNeedleGroup);
+
+      // Helper to create half-diamond pyramid
+      const needleLen = 1.22;
+      const needleWidth = 0.17;
+      const needleHeight = 0.08;
+
+      const northGeo = new THREE.ConeGeometry(needleWidth, needleLen, 4);
+      northGeo.scale(1, 1, needleHeight / needleWidth);
+      northGeo.rotateX(-Math.PI / 2); // Tip points toward -Z (North)
+      northGeo.translate(0, 0, -needleLen / 2);
+      const northMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0x7f1d1d,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+        metalness: 0.3
+      });
+      const northMesh = new THREE.Mesh(northGeo, northMat);
+      northMesh.castShadow = true;
+      compassNeedleGroup.add(northMesh);
+
+      const southGeo = new THREE.ConeGeometry(needleWidth, needleLen, 4);
+      southGeo.scale(1, 1, needleHeight / needleWidth);
+      southGeo.rotateX(Math.PI / 2); // Tip points toward +Z (South)
+      southGeo.translate(0, 0, needleLen / 2);
+      const southMat = new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.3,
+        metalness: 0.5
+      });
+      const southMesh = new THREE.Mesh(southGeo, southMat);
+      southMesh.castShadow = true;
+      compassNeedleGroup.add(southMesh);
+
+      // Brass center pivot cap
+      const pivot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.13, 0.14, 24),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.2 })
+      );
+      compassNeedleGroup.add(pivot);
+
+      // Semi-transparent glass cover
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.18,
+        roughness: 0.05,
+        metalness: 0.1,
+        depthWrite: false
+      });
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.48, 0.04, 48), glassMat);
+      glass.position.y = 0.26;
+      compassGroup.add(glass);
+    }
+
+    // =========================================================================
+    // 6. BUILD 3D COPPER WIRE, STANDS & CROSS-SECTION PLANE
+    // =========================================================================
+    function buildWireAndStands() {
+      // Two tall acrylic/wood stands at Z = -3.8 (North) and Z = +3.8 (South)
+      const standMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        roughness: 0.5,
+        metalness: 0.3
+      });
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.6
+      });
+
+      [-3.8, 3.8].forEach(zPos => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 5.8, 16), standMat);
+        post.position.set(0, -0.05, zPos);
+        post.castShadow = true;
+        scene.add(post);
+
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.8), baseMat);
+        foot.position.set(0, -2.75, zPos);
+        foot.receiveShadow = true;
+        scene.add(foot);
+      });
+
+      // Movable Wire Assembly (moves along Y-axis)
+      wireAssemblyGroup = new THREE.Group();
+      wireAssemblyGroup.position.y = state.wireDistance;
+      scene.add(wireAssemblyGroup);
+
+      // Copper wire split into two halves at Z = 0 so front half (+Z) can turn ghosted in Cross-Section Mode
+      const wireRadius = 0.14;
+      const halfLen = 3.8;
+
+      const copperSolidMat = new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        emissive: 0x451a03,
+        emissiveIntensity: 0.2,
+        metalness: 0.85,
+        roughness: 0.22
+      });
+
+      // Back half (-Z: from 0 to -3.8)
+      const backGeo = new THREE.CylinderGeometry(wireRadius, wireRadius, halfLen, 24);
+      backGeo.rotateX(Math.PI / 2);
+      wireBackMesh = new THREE.Mesh(backGeo, copperSolidMat);
+      wireBackMesh.position.z = -halfLen / 2;
+      wireBackMesh.castShadow = true;
+      wireAssemblyGroup.add(wireBackMesh);
+
+      // Front half (+Z: from 0 to +3.8)
+      const frontGeo = new THREE.CylinderGeometry(wireRadius, wireRadius, halfLen, 24);
+      frontGeo.rotateX(Math.PI / 2);
+      const copperFrontMat = copperSolidMat.clone();
+      copperFrontMat.transparent = true;
+      copperFrontMat.opacity = 1.0;
+      wireFrontMesh = new THREE.Mesh(frontGeo, copperFrontMat);
+      wireFrontMesh.position.z = halfLen / 2;
+      wireFrontMesh.castShadow = true;
+      wireAssemblyGroup.add(wireFrontMesh);
+
+      // Clamps at Z = +/- 3.8
+      const clampMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8, roughness: 0.25 });
+      [-3.8, 3.8].forEach(zPos => {
+        const clamp = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), clampMat);
+        clamp.position.z = zPos;
+        wireAssemblyGroup.add(clamp);
+      });
+
+      // Cross-Section Plane & Symbol at Z = 0
+      crossSectionGroup = new THREE.Group();
+      crossSectionGroup.visible = false;
+      wireAssemblyGroup.add(crossSectionGroup);
+
+      // Glowing translucent cutting plane frame
+      const planeSize = 4.6;
+      const planeGeo = new THREE.PlaneGeometry(planeSize, planeSize);
+      const planeMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.10,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const planeMesh = new THREE.Mesh(planeGeo, planeMat);
+      crossSectionGroup.add(planeMesh);
+
+      // Border frame
+      const edges = new THREE.EdgesGeometry(planeGeo);
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.8 });
+      const borderLine = new THREE.LineSegments(edges, borderMat);
+      crossSectionGroup.add(borderLine);
+
+      // Cross-section copper face with ⊗ or ⊙ symbol (facing +Z, slightly offset to avoid z-fighting)
+      const symGeo = new THREE.CircleGeometry(0.32, 32);
+      const symMat = new THREE.MeshBasicMaterial({
+        map: createCrossSectionSymbolTexture(true),
+        side: THREE.DoubleSide
+      });
+      crossSymbolMesh = new THREE.Mesh(symGeo, symMat);
+      crossSymbolMesh.position.z = 0.02;
+      crossSectionGroup.add(crossSymbolMesh);
+    }
+
+    // =========================================================================
+    // 7. BUILD 3D CONCENTRIC MAGNETIC FIELD LINES & ORBITING ARROWS
+    // =========================================================================
+    function buildMagneticFieldLines() {
+      fieldLinesGroup = new THREE.Group();
+      wireAssemblyGroup.add(fieldLinesGroup);
+
+      const zStations = [-2.4, -1.2, 0, 1.2, 2.4];
+      const radii = [0.65, 1.25, 1.85];
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false
+      });
+      const arrowMat = new THREE.MeshBasicMaterial({
+        color: 0x67e8f9,
+        transparent: true,
+        opacity: 0.9
+      });
+      const coneGeo = new THREE.ConeGeometry(0.085, 0.24, 12);
+
+      zStations.forEach(zPos => {
+        radii.forEach((r, rIdx) => {
+          const ringGeo = new THREE.TorusGeometry(r, 0.018, 10, 48);
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.position.z = zPos;
+          fieldLinesGroup.add(ring);
+
+          // Add 4 orbiting cone arrows per ring
+          const arrowCount = rIdx === 0 ? 3 : 4;
+          for (let i = 0; i < arrowCount; i++) {
+            const angle = (i / arrowCount) * Math.PI * 2;
+            const cone = new THREE.Mesh(coneGeo, arrowMat);
+            fieldLinesGroup.add(cone);
+            fieldOrbitArrows.push({
+              mesh: cone,
+              z: zPos,
+              radius: r,
+              baseAngle: angle,
+              speedFactor: 1.0 - rIdx * 0.2
+            });
+          }
+        });
+      });
+
+      // Highlighted Bold Magnetic Field Rings specifically for Cross-Section Mode (at Z = 0.03)
+      crossFieldGroup = new THREE.Group();
+      crossFieldGroup.visible = false;
+      wireAssemblyGroup.add(crossFieldGroup);
+
+      const boldRingMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85
+      });
+      const boldArrowMat = new THREE.MeshBasicMaterial({
+        color: 0xfef08a
+      });
+      const boldConeGeo = new THREE.ConeGeometry(0.13, 0.34, 14);
+
+      [0.75, 1.45, 2.1].forEach((r, rIdx) => {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.032, 12, 64), boldRingMat);
+        ring.position.z = 0.03;
+        crossFieldGroup.add(ring);
+
+        for (let i = 0; i < 4; i++) {
+          const angle = (i / 4) * Math.PI * 2;
+          const cone = new THREE.Mesh(boldConeGeo, boldArrowMat);
+          crossFieldGroup.add(cone);
+          crossOrbitArrows.push({
+            mesh: cone,
+            z: 0.03,
+            radius: r,
+            baseAngle: angle,
+            speedFactor: 1.0 - rIdx * 0.15
+          });
+        }
+      });
+    }
+
+    // =========================================================================
+    // 8. BUILD ANIMATED CURRENT PARTICLES ALONG WIRE
+    // =========================================================================
+    function buildCurrentParticles() {
+      currentParticlesGroup = new THREE.Group();
+      wireAssemblyGroup.add(currentParticlesGroup);
+
+      const particleMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+      const coneGeo = new THREE.ConeGeometry(0.17, 0.36, 12);
+      // Point along -Z by default
+      coneGeo.rotateX(-Math.PI / 2);
+
+      const count = 9;
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(coneGeo, particleMat);
+        const zStart = -3.6 + (i / count) * 7.2;
+        mesh.position.set(0, 0, zStart);
+        currentParticlesGroup.add(mesh);
+        currentParticles.push({ mesh, z: zStart });
+      }
+    }
+
+    // =========================================================================
+    // 9. BUILD "PUSHING THE NEEDLE" FORCE ARROW & EARTH FIELD ARROW
+    // =========================================================================
+    function buildForceAndEarthArrows() {
+      // 1) Wire Magnetic Push Force Arrow (Emerald glowing 3D arrow pushing Red N-pole)
+      forceArrowGroup = new THREE.Group();
+      forceArrowGroup.position.set(0, 0.45, -1.05);
+      scene.add(forceArrowGroup);
+
+      const forceMat = new THREE.MeshStandardMaterial({
+        color: 0x34d399,
+        emissive: 0x10b981,
+        emissiveIntensity: 0.75,
+        roughness: 0.2
+      });
+      // Shaft pointing +X by default
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 14), forceMat);
+      shaft.rotation.z = -Math.PI / 2;
+      shaft.position.x = 0.55;
+      forceArrowGroup.add(shaft);
+
+      const head = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.42, 16), forceMat);
+      head.rotation.z = -Math.PI / 2;
+      head.position.x = 1.25;
+      forceArrowGroup.add(head);
+
+      // 2) Earth Magnetic Field Reference Arrow (Indigo arrow pointing North -Z)
+      earthArrowGroup = new THREE.Group();
+      earthArrowGroup.position.set(0, 0.25, -1.85);
+      scene.add(earthArrowGroup);
+
+      const earthMat = new THREE.MeshBasicMaterial({
+        color: 0x818cf8,
+        transparent: true,
+        opacity: 0.7
+      });
+      const eShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.0, 12), earthMat);
+      eShaft.rotation.x = Math.PI / 2;
+      eShaft.position.z = -0.5;
+      earthArrowGroup.add(eShaft);
+
+      const eHead = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 12), earthMat);
+      eHead.rotation.x = -Math.PI / 2;
+      eHead.position.z = -1.1;
+      earthArrowGroup.add(eHead);
+    }
+
+    // =========================================================================
+    // 10. BUILD 3D SIDE CIRCUIT (BATTERY PACK & KNIFE SWITCH)
+    // =========================================================================
+    function buildSideCircuit() {
+      const tableTopY = -2.84;
+
+      // Battery holder tray on the East side (X = 4.2)
+      const tray = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.16, 4.4),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 })
+      );
+      tray.position.set(4.2, tableTopY + 0.08, 0);
+      tray.receiveShadow = true;
+      scene.add(tray);
+
+      batteryPackGroup = new THREE.Group();
+      batteryPackGroup.position.set(4.2, tableTopY + 0.46, 0);
+      scene.add(batteryPackGroup);
+      rebuildBatteries();
+
+      // Knife Switch on South-East corner (X = 4.2, Z = 3.2)
+      const swBase = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.18, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 })
+      );
+      swBase.position.set(4.2, tableTopY + 0.09, 3.2);
+      scene.add(swBase);
+
+      const leverPivot = new THREE.Group();
+      leverPivot.position.set(4.2, tableTopY + 0.22, 3.6);
+      scene.add(leverPivot);
+
+      const blade = new THREE.Mesh(
+        new THREE.BoxGeometry(0.1, 0.08, 0.85),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 })
+      );
+      blade.position.z = -0.42;
+      leverPivot.add(blade);
+
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.09, 0.35, 12),
+        new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 })
+      );
+      handle.rotation.x = Math.PI / 2;
+      handle.position.z = -0.92;
+      leverPivot.add(handle);
+
+      knifeSwitchLever = leverPivot;
+      knifeSwitchLever.rotation.x = 0.65; // Open by default
+
+      // Connecting side copper wires from North/South stands to battery pack
+      const connMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.75, roughness: 0.3 });
+
+      const createTube = (points) => {
+        const curve = new THREE.CatmullRomCurve3(points);
+        const geo = new THREE.TubeGeometry(curve, 24, 0.055, 8, false);
+        return new THREE.Mesh(geo, connMat);
+      };
+
+      // North stand to North end of battery pack
+      sideWireLeft = createTube([
+        new THREE.Vector3(0, -2.6, -3.8),
+        new THREE.Vector3(2.2, -2.6, -3.8),
+        new THREE.Vector3(4.2, -2.6, -3.4),
+        new THREE.Vector3(4.2, -2.4, -2.1)
+      ]);
+      scene.add(sideWireLeft);
+
+      // South stand to Switch to South end of battery pack
+      sideWireRight = createTube([
+        new THREE.Vector3(0, -2.6, 3.8),
+        new THREE.Vector3(2.2, -2.6, 3.8),
+        new THREE.Vector3(4.2, -2.6, 3.6)
+      ]);
+      scene.add(sideWireRight);
+    }
+
+    function rebuildBatteries() {
+      while (batteryPackGroup.children.length > 0) {
+        batteryPackGroup.remove(batteryPackGroup.children[0]);
+      }
+
+      const count = state.batteries;
+      const batLen = 1.15;
+      const gap = 0.14;
+      const totalLen = count * batLen + (count - 1) * gap;
+      const startZ = -totalLen / 2 + batLen / 2;
+
+      // Positive terminal faces South (+Z) if currentDir === 'SN' (flows out of +S, around to S->N in wire)
+      // Wait: if + is at South (+Z), conventional current flows from South (+Z) to North (-Z) through the main wire!
+      const posFacesSouth = (state.currentDir === 'SN');
+
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.25 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.7 });
+      const capMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+      for (let i = 0; i < count; i++) {
+        const z = startZ + i * (batLen + gap);
+        const bat = new THREE.Group();
+        bat.position.z = z;
+
+        // Main cylinder
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, batLen * 0.72, 24), bodyMat);
+        cyl.rotation.x = Math.PI / 2;
+        cyl.castShadow = true;
+        bat.add(cyl);
+
+        // Gold positive band
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.325, batLen * 0.26, 24), goldMat);
+        band.rotation.x = Math.PI / 2;
+        band.position.z = posFacesSouth ? (batLen * 0.36) : (-batLen * 0.36);
+        bat.add(band);
+
+        // Positive nub
+        const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 16), capMat);
+        nub.rotation.x = Math.PI / 2;
+        nub.position.z = posFacesSouth ? (batLen * 0.52) : (-batLen * 0.52);
+        bat.add(nub);
+
+        batteryPackGroup.add(bat);
+      }
+    }
+
+    // =========================================================================
+    // 11. PHYSICS & VISUAL UPDATE LOGIC
+    // =========================================================================
+    function computePhysicsTarget() {
+      if (!state.powerOn) {
+        state.targetAngle = 0;
+        return;
+      }
+
+      // Earth magnetic field B_earth = 1.0 pointing North (-Z)
+      const B_earth = 1.0;
+
+      // Wire magnetic field magnitude proportional to batteries / distance
+      // Tuned so 2 batteries at d=1.55 gives ~55 deg, 3 batteries gives ~66 deg, closer gives up to ~78 deg
+      const B_mag = (state.batteries * 1.15) / state.wireDistance;
+
+      // Right-Hand Rule (I x r):
+      // Current SN -> I = (0, 0, -1).
+      //   If wireAbove (compass is below wire, r = (0, -1, 0)): I x r = (-1, 0, 0) -> West (-X)
+      //   If !wireAbove (compass is above wire, r = (0, +1, 0)): I x r = (+1, 0, 0) -> East (+X)
+      // Current NS -> I = (0, 0, +1).
+      //   If wireAbove (r = (0, -1, 0)): I x r = (+1, 0, 0) -> East (+X)
+      //   If !wireAbove (r = (0, +1, 0)): I x r = (-1, 0, 0) -> West (-X)
+      const dirSign = (state.currentDir === 'SN') ? -1 : 1; // -1 for -Z, +1 for +Z
+      const posSign = state.wireAbove ? 1 : -1;             // +1 if wire above, -1 if wire below
+      const Bx = dirSign * posSign * B_mag;                 // < 0 is West (-X), > 0 is East (+X)
+
+      // In Three.js, positive rotation.y rotates -Z (North) toward -X (West)
+      state.targetAngle = Math.atan2(-Bx, B_earth);
+    }
+
+    function updateHUD() {
+      const powerBadge = document.getElementById('hud-power-badge');
+      const dirEl = document.getElementById('hud-current-dir');
+      const posEl = document.getElementById('hud-wire-pos');
+      const defEl = document.getElementById('hud-deflection');
+      const expEl = document.getElementById('hud-explanation');
+
+      if (state.powerOn) {
+        powerBadge.textContent = '通電中 ⚡';
+        powerBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/25 text-emerald-300 border border-emerald-400/50';
+      } else {
+        powerBadge.textContent = '斷電中';
+        powerBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300';
+      }
+
+      dirEl.textContent = state.currentDir === 'SN' ? '南 → 北 (⊗)' : '北 → 南 (⊙)';
+      posEl.textContent = state.wireAbove ? '指北針上方' : '指北針下方';
+
+      const deg = Math.round(Math.abs(state.targetAngle * 180 / Math.PI));
+      if (!state.powerOn || deg === 0) {
+        defEl.textContent = '指向北方 0°';
+        defEl.className = 'font-black text-sm sm:text-base text-slate-200 mt-0.5';
+        expEl.textContent = '目前尚未通電，電線周圍沒有磁場，指北針只受地球磁場影響，紅色 N 極乖乖指向北方。';
+      } else {
+        const goesWest = state.targetAngle > 0;
+        const dirText = goesWest ? '向西' : '向東';
+        const turnText = goesWest ? '逆時針' : '順時針';
+        defEl.textContent = `${dirText}偏轉 ${deg}° (${turnText})`;
+        defEl.className = 'font-black text-sm sm:text-base text-rose-400 mt-0.5';
+
+        const curText = state.currentDir === 'SN' ? '由南向北' : '由北向南';
+        const rotText = state.currentDir === 'SN' ? '順時針' : '逆時針';
+        const whereText = state.wireAbove ? '電線下方' : '電線上方';
+
+        expEl.textContent = `電流${curText}，從剖面看磁力線「${rotText}」旋轉，${whereText}的磁力線剛好往「${dirText.slice(1)}」流動，把指北針紅色 N 極往${dirText.slice(1)}撥開了！`;
+      }
+    }
+
+    function applyCrossSectionVisuals() {
+      const isCross = state.showCrossSection;
+      crossSectionGroup.visible = isCross;
+      crossFieldGroup.visible = isCross && state.powerOn && state.showFieldLines;
+
+      // Ghost the front half of the wire (+Z) when cross-section mode is active
+      wireFrontMesh.material.opacity = isCross ? 0.16 : 1.0;
+      wireFrontMesh.castShadow = !isCross;
+
+      // Update ⊗ / ⊙ symbol texture
+      crossSymbolMesh.material.map = createCrossSectionSymbolTexture(state.currentDir === 'SN');
+      crossSymbolMesh.material.needsUpdate = true;
+
+      document.getElementById('cross-banner').classList.toggle('hidden', !isCross);
+      document.getElementById('chk-cross').checked = isCross;
+    }
+
+    // =========================================================================
+    // 12. CAMERA PRESETS WITH SMOOTH FLIGHT
+    // =========================================================================
+    function flyCameraTo(posArr, targetArr) {
+      camTransition.startPos.copy(camera.position);
+      camTransition.endPos.set(posArr[0], posArr[1], posArr[2]);
+      camTransition.startTarget.copy(controls.target);
+      camTransition.endTarget.set(targetArr[0], targetArr[1], targetArr[2]);
+      camTransition.progress = 0;
+      camTransition.active = true;
+    }
+
+    function setCameraView(viewName) {
+      const wireY = state.wireAbove ? state.wireDistance : -state.wireDistance;
+      if (viewName === 'iso') {
+        flyCameraTo([6.8, 5.2, 8.2], [0, 0.2, 0]);
+      } else if (viewName === 'cross') {
+        state.showCrossSection = true;
+        applyCrossSectionVisuals();
+        // Fly directly in front of +Z looking at the cross-section plane (Z = 0)
+        flyCameraTo([0, wireY * 0.45 + 0.3, 6.2], [0, wireY * 0.45, 0]);
+      } else if (viewName === 'top') {
+        flyCameraTo([0, 9.8, 0.4], [0, 0, 0]);
+      } else if (viewName === 'side') {
+        flyCameraTo([8.5, 1.4, 0], [0, 0.2, 0]);
+      }
+    }
+
+    // =========================================================================
+    // 13. MAIN ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      // 1. Smooth Camera Flight
+      if (camTransition.active) {
+        camTransition.progress += dt / camTransition.duration;
+        const t = Math.min(camTransition.progress, 1);
+        // Cubic ease-out
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(camTransition.startPos, camTransition.endPos, ease);
+        controls.target.lerpVectors(camTransition.startTarget, camTransition.endTarget, ease);
+        if (t >= 1) camTransition.active = false;
+      }
+      controls.update();
+
+      // 2. Smooth Wire Y Position
+      const targetWireY = state.wireAbove ? state.wireDistance : -state.wireDistance;
+      state.currentWireY += (targetWireY - state.currentWireY) * Math.min(1, dt * 10);
+      wireAssemblyGroup.position.y = state.currentWireY;
+
+      // 3. Knife Switch Lever Animation
+      const targetSwitchRot = state.powerOn ? 0.0 : 0.65;
+      knifeSwitchLever.rotation.x += (targetSwitchRot - knifeSwitchLever.rotation.x) * Math.min(1, dt * 12);
+
+      // 4. Damped Spring Physics for Compass Needle
+      const stiffness = 36.0;
+      const damping = 5.2;
+      const accel = stiffness * (state.targetAngle - state.needleAngle) - damping * state.needleVel;
+      state.needleVel += accel * dt;
+      state.needleAngle += state.needleVel * dt;
+      compassNeedleGroup.rotation.y = state.needleAngle;
+
+      // 5. Current Particles Animation
+      currentParticlesGroup.visible = state.powerOn;
+      if (state.powerOn) {
+        const speed = 1.6 + state.batteries * 1.1;
+        const dir = state.currentDir === 'SN' ? -1 : 1; // -1 moves toward -Z, +1 toward +Z
+        const rotY = state.currentDir === 'SN' ? 0 : Math.PI;
+        for (let i = 0; i < currentParticles.length; i++) {
+          const p = currentParticles[i];
+          p.z += dir * speed * dt;
+          if (p.z < -3.6) p.z += 7.2;
+          if (p.z > 3.6) p.z -= 7.2;
+          p.mesh.position.z = p.z;
+          p.mesh.rotation.y = rotY;
+          // Hide front particles in cross-section mode so they don't block the symbol
+          p.mesh.visible = !(state.showCrossSection && p.z > 0.05);
+        }
+      }
+
+      // 6. Magnetic Field Lines & Orbiting Arrows Animation
+      const showField = state.powerOn && state.showFieldLines;
+      fieldLinesGroup.visible = showField;
+      crossFieldGroup.visible = showField && state.showCrossSection;
+
+      if (showField) {
+        // Right-hand rule rotation direction in XY plane (viewed from +Z):
+        // SN (-Z current): Clockwise -> angle decreases over time (-1)
+        // NS (+Z current): Counter-Clockwise -> angle increases over time (+1)
+        const rotSign = state.currentDir === 'SN' ? -1 : 1;
+        const angularSpeed = (1.1 + state.batteries * 0.55) * rotSign;
+
+        const updateOrbitArrows = (arr) => {
+          for (let i = 0; i < arr.length; i++) {
+            const item = arr[i];
+            const theta = item.baseAngle + elapsed * angularSpeed * item.speedFactor;
+            const x = Math.cos(theta) * item.radius;
+            const y = Math.sin(theta) * item.radius;
+            item.mesh.position.set(x, y, item.z);
+
+            // Cone default points along +Y. Tangent vector is (-sin(theta)*rotSign, cos(theta)*rotSign).
+            // So rotation around Z is theta (if rotSign === +1) or theta + PI (if rotSign === -1).
+            item.mesh.rotation.z = rotSign > 0 ? theta : (theta + Math.PI);
+          }
+        };
+
+        updateOrbitArrows(fieldOrbitArrows);
+        if (state.showCrossSection) {
+          updateOrbitArrows(crossOrbitArrows);
+        }
+      }
+
+      // 7. Force Arrow (pushing Red N-pole) & Earth Reference Arrow
+      const showForce = state.powerOn && state.showForceArrows;
+      forceArrowGroup.visible = showForce;
+      if (showForce) {
+        // Follow the tip of the Red N-pole
+        const tipDist = 1.05;
+        const tipX = -Math.sin(state.needleAngle) * tipDist;
+        const tipZ = -Math.cos(state.needleAngle) * tipDist;
+        forceArrowGroup.position.set(tipX, 0.36, tipZ);
+
+        // Point West (-X) if targetAngle > 0, East (+X) if targetAngle < 0
+        const pushWest = state.targetAngle > 0;
+        forceArrowGroup.rotation.y = pushWest ? Math.PI : 0;
+
+        // Gentle pulsing scale
+        const pulse = 0.85 + Math.sin(elapsed * 6) * 0.12 + state.batteries * 0.1;
+        forceArrowGroup.scale.set(pulse, 1, 1);
+      }
+
+      earthArrowGroup.visible = state.showEarthField;
+
+      renderer.render(scene, camera);
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // =========================================================================
+    // 14. UI EVENT BINDINGS
+    // =========================================================================
+    function initUI() {
+      // Power Button
+      const btnPower = document.getElementById('btn-power');
+      const powerLed = document.getElementById('power-led');
+      const powerLabel = document.getElementById('power-label');
+
+      btnPower.addEventListener('click', () => {
+        state.powerOn = !state.powerOn;
+        if (state.powerOn) {
+          btnPower.className = 'w-full py-3 px-4 rounded-xl font-black text-base flex items-center justify-center gap-2.5 transition-all duration-200 shadow-lg bg-rose-600 hover:bg-rose-500 text-white border border-rose-400/50 active:scale-95';
+          powerLed.className = 'w-3 h-3 rounded-full bg-amber-300 shadow-[0_0_12px_#fcd34d] animate-pulse';
+          powerLabel.textContent = '通電中 (按下斷電)';
+        } else {
+          btnPower.className = 'w-full py-3 px-4 rounded-xl font-black text-base flex items-center justify-center gap-2.5 transition-all duration-200 shadow-lg bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-400/50 active:scale-95';
+          powerLed.className = 'w-3 h-3 rounded-full bg-emerald-200 shadow-[0_0_8px_#a7f3d0]';
+          powerLabel.textContent = '按下通電 (開啟電源)';
+        }
+        computePhysicsTarget();
+        applyCrossSectionVisuals();
+        updateHUD();
+      });
+
+      // Current Direction
+      const btnSN = document.getElementById('btn-dir-sn');
+      const btnNS = document.getElementById('btn-dir-ns');
+      const activeDirCls = 'py-2 px-2 rounded-xl text-xs font-bold border transition bg-amber-500/20 border-amber-400 text-amber-200 shadow-inner';
+      const inactiveDirCls = 'py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-slate-200';
+
+      btnSN.addEventListener('click', () => {
+        state.currentDir = 'SN';
+        btnSN.className = activeDirCls;
+        btnNS.className = inactiveDirCls;
+        rebuildBatteries();
+        computePhysicsTarget();
+        applyCrossSectionVisuals();
+        updateHUD();
+      });
+
+      btnNS.addEventListener('click', () => {
+        state.currentDir = 'NS';
+        btnNS.className = activeDirCls;
+        btnSN.className = inactiveDirCls;
+        rebuildBatteries();
+        computePhysicsTarget();
+        applyCrossSectionVisuals();
+        updateHUD();
+      });
+
+      // Battery Count
+      const batBtns = document.querySelectorAll('.bat-btn');
+      const batLabel = document.getElementById('battery-val-label');
+      batBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.batteries = parseInt(btn.dataset.bat, 10);
+          batLabel.textContent = `${state.batteries} 顆`;
+          batBtns.forEach(b => {
+            const isSel = parseInt(b.dataset.bat, 10) === state.batteries;
+            b.className = isSel
+              ? 'bat-btn py-2 rounded-xl text-xs font-bold border transition bg-sky-500/25 border-sky-400 text-sky-200'
+              : 'bat-btn py-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white';
+          });
+          rebuildBatteries();
+          computePhysicsTarget();
+          updateHUD();
+        });
+      });
+
+      // Wire Position (Above / Below)
+      const btnAbove = document.getElementById('btn-wire-above');
+      const btnBelow = document.getElementById('btn-wire-below');
+      const activePosCls = 'py-2 px-2 rounded-xl text-xs font-bold border transition bg-sky-500/25 border-sky-400 text-sky-200';
+      const inactivePosCls = 'py-2 px-2 rounded-xl text-xs font-bold border transition bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white';
+
+      btnAbove.addEventListener('click', () => {
+        state.wireAbove = true;
+        btnAbove.className = activePosCls;
+        btnBelow.className = inactivePosCls;
+        computePhysicsTarget();
+        updateHUD();
+      });
+
+      btnBelow.addEventListener('click', () => {
+        state.wireAbove = false;
+        btnBelow.className = activePosCls;
+        btnAbove.className = inactivePosCls;
+        computePhysicsTarget();
+        updateHUD();
+      });
+
+      // Wire Distance Slider
+      const sliderDist = document.getElementById('slider-distance');
+      const distLabel = document.getElementById('dist-label');
+      sliderDist.addEventListener('input', (e) => {
+        state.wireDistance = parseFloat(e.target.value);
+        distLabel.textContent = state.wireDistance < 1.4 ? '很近' : state.wireDistance > 1.95 ? '較遠' : '適中';
+        computePhysicsTarget();
+        updateHUD();
+      });
+
+      // Camera View Presets
+      document.querySelectorAll('.view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setCameraView(btn.dataset.view);
+        });
+      });
+
+      // Visual Aid Checkboxes
+      document.getElementById('chk-field').addEventListener('change', (e) => {
+        state.showFieldLines = e.target.checked;
+        applyCrossSectionVisuals();
+      });
+      document.getElementById('chk-force').addEventListener('change', (e) => {
+        state.showForceArrows = e.target.checked;
+      });
+      document.getElementById('chk-cross').addEventListener('change', (e) => {
+        state.showCrossSection = e.target.checked;
+        applyCrossSectionVisuals();
+      });
+      document.getElementById('chk-earth').addEventListener('change', (e) => {
+        state.showEarthField = e.target.checked;
+      });
+
+      // Right-Hand Rule Tip Accordion
+      const btnRhr = document.getElementById('btn-rhr-tip');
+      const rhrContent = document.getElementById('rhr-content');
+      const rhrArrow = document.getElementById('rhr-arrow');
+      btnRhr.addEventListener('click', () => {
+        const isHidden = rhrContent.classList.toggle('hidden');
+        rhrArrow.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
+      });
+
+      // Collapsible Sidebar
+      const sidebar = document.getElementById('control-sidebar');
+      const btnToggleSidebar = document.getElementById('btn-toggle-sidebar');
+      const toggleText = document.getElementById('sidebar-toggle-text');
+      let sidebarOpen = window.innerWidth >= 640;
+      if (!sidebarOpen) {
+        sidebar.style.transform = 'translateX(340px)';
+        toggleText.textContent = '展開控制';
+      }
+      btnToggleSidebar.addEventListener('click', () => {
+        sidebarOpen = !sidebarOpen;
+        sidebar.style.transform = sidebarOpen ? 'translateX(0)' : 'translateX(340px)';
+        toggleText.textContent = sidebarOpen ? '收合控制' : '展開控制';
+      });
+
+      // Mobile HUD toggle
+      const btnToggleHud = document.getElementById('btn-toggle-hud');
+      const hudCard = document.getElementById('hud-card');
+      btnToggleHud.addEventListener('click', () => {
+        const hidden = hudCard.classList.toggle('hidden');
+        btnToggleHud.textContent = hidden ? '顯示說明' : '隱藏說明';
+      });
+    }
+
+    // =========================================================================
+    // 15. BOOTSTRAP ON WINDOW LOAD
+    // =========================================================================
+    window.onload = function () {
+      initScene();
+      initUI();
+      computePhysicsTarget();
+      updateHUD();
+      animate();
+    };
+  </script>
+</body>
+</html>
